@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>网格标签系统</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="container">
+        <div class="title-section">
+            <h1 id="gridTitle">{{ grid_data.title }}</h1>
+            <button id="editTitleBtn" class="btn btn-sm">编辑标题</button>
+        </div>
+        
+        <!-- 控制面板 -->
+        <div class="controls">
+            <div class="control-group">
+                <label>行数 (N):</label>
+                <input type="number" id="rows" min="1" max="10" value="{{ grid_data.rows }}">
+            </div>
+            <div class="control-group">
+                <label>列数 (M):</label>
+                <input type="number" id="cols" min="1" max="10" value="{{ grid_data.cols }}">
+            </div>
+            <button id="applySize" class="btn">应用尺寸</button>
+            <button id="editMode" class="btn btn-primary">编辑模式</button>
+            <button id="saveGrid" class="btn btn-success" style="display: none;">保存</button>
+            <button id="exportBtn" class="btn btn-info">导出表格</button>
+            <button id="importBtn" class="btn btn-warning">导入表格</button>
+            <input type="file" id="importFile" accept=".json" style="display: none;">
+        </div>
+
+        <!-- 网格容器 -->
+        <div id="gridContainer" class="grid-container"></div>
+    </div>
+
+    <!-- 编辑模态框 -->
+    <div id="editModal" class="modal" style="display: none;">
+        <div class="modal-content">
+            <h2>编辑方格</h2>
+            <div class="form-group">
+                <label>标题:</label>
+                <input type="text" id="cellTitle" placeholder="输入标题">
+            </div>
+            <div class="form-group">
+                <label>背景颜色:</label>
+                <input type="color" id="cellColor" value="#ffffff">
+            </div>
+            <div class="form-group">
+                <label>内容:</label>
+                <textarea id="cellContent" rows="6" placeholder="输入详细内容"></textarea>
+            </div>
+            <div class="modal-buttons">
+                <button id="saveCell" class="btn btn-success">保存</button>
+                <button id="cancelEdit" class="btn">取消</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 标题编辑模态框 -->
+    <div id="titleEditModal" class="modal" style="display: none;">
+        <div class="modal-content modal-small">
+            <h2>编辑网格标题</h2>
+            <div class="form-group">
+                <label>标题:</label>
+                <input type="text" id="newGridTitle" placeholder="输入网格标题">
+            </div>
+            <div class="modal-buttons">
+                <button id="saveTitle" class="btn btn-success">保存</button>
+                <button id="cancelTitleEdit" class="btn">取消</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let gridData = null;
+        let isEditMode = false;
+        let currentCell = null;
+
+        // 从服务器加载最新数据
+        async function loadGridData() {
+            try {
+                const response = await fetch('/api/grid');
+                if (response.ok) {
+                    gridData = await response.json();
+                    
+                    // 更新输入框
+                    document.getElementById('rows').value = gridData.rows;
+                    document.getElementById('cols').value = gridData.cols;
+                    
+                    // 更新页面标题
+                    updatePageTitle();
+                    
+                    // 初始化网格
+                    initGrid();
+                } else {
+                    console.error('Failed to load grid data');
+                    alert('加载数据失败!');
+                }
+            } catch (error) {
+                console.error('Error loading grid data:', error);
+                alert('加载数据出错!');
+            }
+        }
+
+        // 更新页面标题显示
+        function updatePageTitle() {
+            document.getElementById('gridTitle').textContent = gridData.title || '网格标签系统';
+        }
+
+        // 初始化网格
+        function initGrid() {
+            const container = document.getElementById('gridContainer');
+            container.innerHTML = '';
+            
+            const rows = gridData.rows;
+            const cols = gridData.cols;
+            
+            container.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+            
+            for (let i = 0; i < rows; i++) {
+                for (let j = 0; j < cols; j++) {
+                    const cell = createCell(i, j);
+                    container.appendChild(cell);
+                }
+            }
+        }
+
+        // 创建单个方格
+        function createCell(row, col) {
+            const cellDiv = document.createElement('div');
+            cellDiv.className = 'grid-cell';
+            cellDiv.dataset.row = row;
+            cellDiv.dataset.col = col;
+            
+            // 查找已保存的数据
+            const savedCell = gridData.cells.find(c => c.row === row && c.col === col);
+            
+            if (savedCell) {
+                cellDiv.style.backgroundColor = savedCell.color || '#e0e0e0';
+                cellDiv.textContent = savedCell.title || `[${row}][${col}]`;
+            } else {
+                cellDiv.style.backgroundColor = '#e0e0e0';
+                cellDiv.textContent = `[${row}][${col}]`;
+            }
+            
+            // 点击事件
+            cellDiv.addEventListener('click', () => {
+                if (isEditMode) {
+                    openEditModal(row, col);
+                } else {
+                    window.location.href = `/cell/${row}/${col}`;
+                }
+            });
+            
+            return cellDiv;
+        }
+
+        // 打开编辑模态框
+        function openEditModal(row, col) {
+            currentCell = { row, col };
+            const savedCell = gridData.cells.find(c => c.row === row && c.col === col);
+            
+            document.getElementById('cellTitle').value = savedCell ? savedCell.title || '' : '';
+            document.getElementById('cellColor').value = savedCell ? savedCell.color || '#ffffff' : '#ffffff';
+            document.getElementById('cellContent').value = savedCell ? savedCell.content || '' : '';
+            
+            document.getElementById('editModal').style.display = 'flex';
+        }
+
+        // 关闭编辑模态框
+        function closeEditModal() {
+            document.getElementById('editModal').style.display = 'none';
+            currentCell = null;
+        }
+
+        // 保存单元格数据
+        function saveCellData() {
+            if (!currentCell) return;
+            
+            const { row, col } = currentCell;
+            const title = document.getElementById('cellTitle').value;
+            const color = document.getElementById('cellColor').value;
+            const content = document.getElementById('cellContent').value;
+            
+            // 更新或添加单元格数据
+            const existingIndex = gridData.cells.findIndex(c => c.row === row && c.col === col);
+            
+            if (existingIndex >= 0) {
+                gridData.cells[existingIndex] = { row, col, title, color, content };
+            } else {
+                gridData.cells.push({ row, col, title, color, content });
+            }
+            
+            // 更新显示
+            initGrid();
+            closeEditModal();
+        }
+
+        // 导出表格
+        function exportGrid() {
+            const dataStr = JSON.stringify(gridData, null, 2);
+            const dataBlob = new Blob([dataStr], { type: 'application/json' });
+            const url = URL.createObjectURL(dataBlob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `grid_${new Date().getTime()}.json`;
+            link.click();
+            URL.revokeObjectURL(url);
+            alert('导出成功!');
+        }
+
+        // 导入表格
+        function importGrid(file) {
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const importedData = JSON.parse(e.target.result);
+                    
+                    // 验证数据格式
+                    if (!importedData.rows || !importedData.cols || !importedData.cells) {
+                        throw new Error('数据格式不正确');
+                    }
+                    
+                    if (importedData.rows < 1 || importedData.rows > 10 || 
+                        importedData.cols < 1 || importedData.cols > 10) {
+                        throw new Error('行数和列数必须在 1-10 之间');
+                    }
+                    
+                    // 确认导入
+                    if (confirm(`确定要导入表格吗?\n当前数据将被覆盖。\n导入: ${importedData.rows}行 × ${importedData.cols}列`)) {
+                        gridData = importedData;
+                        
+                        // 更新输入框
+                        document.getElementById('rows').value = gridData.rows;
+                        document.getElementById('cols').value = gridData.cols;
+                        
+                        // 重新渲染网格
+                        initGrid();
+                        
+                        // 保存到服务器
+                        saveGrid(true);
+                        
+                        alert('导入成功!');
+                    }
+                } catch (error) {
+                    alert('导入失败: ' + error.message);
+                    console.error('Import error:', error);
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        // 保存整个网格
+        async function saveGrid(silent = false) {
+            try {
+                const response = await fetch('/api/grid', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify(gridData),
+                });
+                
+                if (response.ok) {
+                    if (!silent) alert('保存成功!');
+                } else {
+                    if (!silent) alert('保存失败!');
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                if (!silent) alert('保存出错!');
+            }
+        }
+
+        // 打开标题编辑模态框
+        function openTitleEditModal() {
+            document.getElementById('newGridTitle').value = gridData.title || '';
+            document.getElementById('titleEditModal').style.display = 'flex';
+        }
+
+        // 关闭标题编辑模态框
+        function closeTitleEditModal() {
+            document.getElementById('titleEditModal').style.display = 'none';
+        }
+
+        // 保存标题
+        function saveGridTitle() {
+            const newTitle = document.getElementById('newGridTitle').value.trim();
+            if (newTitle) {
+                gridData.title = newTitle;
+                updatePageTitle();
+                saveGrid(true);
+                closeTitleEditModal();
+                alert('标题已更新!');
+            } else {
+                alert('标题不能为空!');
+            }
+        }
+
+        // 应用网格尺寸
+        function applyGridSize() {
+            const rows = parseInt(document.getElementById('rows').value);
+            const cols = parseInt(document.getElementById('cols').value);
+            
+            if (rows < 1 || rows > 10 || cols < 1 || cols > 10) {
+                alert('行数和列数必须在 1-10 之间!');
+                return;
+            }
+            
+            gridData.rows = rows;
+            gridData.cols = cols;
+            
+            // 清除超出范围的单元格数据
+            gridData.cells = gridData.cells.filter(c => c.row < rows && c.col < cols);
+            
+            // 立即保存到服务器
+            saveGrid(true);
+            
+            initGrid();
+            alert(`网格尺寸已更新: ${rows}行 × ${cols}列`);
+        }
+
+        // 事件监听
+        document.getElementById('applySize').addEventListener('click', applyGridSize);
+        
+        document.getElementById('editMode').addEventListener('click', function() {
+            isEditMode = !isEditMode;
+            this.textContent = isEditMode ? '退出编辑' : '编辑模式';
+            document.getElementById('saveGrid').style.display = isEditMode ? 'inline-block' : 'none';
+        });
+        
+        document.getElementById('saveGrid').addEventListener('click', () => saveGrid(false));
+        document.getElementById('exportBtn').addEventListener('click', exportGrid);
+        document.getElementById('importBtn').addEventListener('click', () => {
+            document.getElementById('importFile').click();
+        });
+        document.getElementById('importFile').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (file) {
+                importGrid(file);
+                // 清空文件选择，允许重复导入同一文件
+                e.target.value = '';
+            }
+        });
+        document.getElementById('editTitleBtn').addEventListener('click', openTitleEditModal);
+        document.getElementById('saveTitle').addEventListener('click', saveGridTitle);
+        document.getElementById('cancelTitleEdit').addEventListener('click', closeTitleEditModal);
+        document.getElementById('saveCell').addEventListener('click', saveCellData);
+        document.getElementById('cancelEdit').addEventListener('click', closeEditModal);
+
+        // 初始化 - 从服务器加载数据
+        loadGridData();
+    </script>
+</body>
+</html>
